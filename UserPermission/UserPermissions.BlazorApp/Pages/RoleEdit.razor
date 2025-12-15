@@ -1,0 +1,119 @@
+@page "/roles/{RoleId:guid}"
+@inject UserPermissions.BlazorApp.Services.IRoleApiClient RoleApi
+@inject UserPermissions.BlazorApp.Services.IPermissionApiClient PermissionApi
+@using UserPermissions.BlazorApp.Models
+
+
+<RequirePermission Permission="Permission.EditRole" ShowForbidden="true">
+<h3>Edit Role</h3>
+
+@if (_loading)
+{
+    <p>Loading...</p>
+}
+else if (_error is not null)
+{
+    <p style="color:red">@_error</p>
+}
+else if (_role is null)
+{
+    <p>Role not found.</p>
+}
+else
+{
+    <div style="max-width: 600px;">
+        <div>
+            <label>Name</label><br />
+            <input style="width: 100%;" @bind="_role.Name" />
+        </div>
+
+        <div style="margin-top: 16px;">
+            <label>Permissions</label>
+            @if (_catalog.Count == 0)
+            {
+                <p>No permissions catalog.</p>
+            }
+            else
+            {
+                <div style="margin-top: 8px;">
+                    @foreach (var p in _catalog.OrderBy(x => x.Id))
+                    {
+                        var checkedNow = _selected.Contains(p.Name);
+
+                        <div>
+                            <input type="checkbox"
+                                   checked="@checkedNow"
+                                   @onchange="e => Toggle(p.Name, (bool)e.Value!)" />
+                            <span>@p.Name</span>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        <button style="margin-top: 16px;" @onclick="Save" disabled="@_saving">
+            @(_saving ? "Saving..." : "Save")
+        </button>
+    </div>
+}
+</RequirePermission>
+@code {
+    [Parameter] public Guid RoleId { get; set; }
+
+    private bool _loading = true;
+    private bool _saving;
+    private string? _error;
+
+    private RoleForEdit? _role;
+    private List<PermissionCatalogItem> _catalog = new();
+    private HashSet<string> _selected = new(StringComparer.OrdinalIgnoreCase);
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _loading = true;
+
+            _catalog = (await PermissionApi.GetAllAsync()).ToList();
+
+            _role = await RoleApi.GetRoleForEditAsync(RoleId);
+            if (_role is not null)
+            {
+                _selected = _role.Permissions.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void Toggle(string permissionName, bool enabled)
+    {
+        if (enabled) _selected.Add(permissionName);
+        else _selected.Remove(permissionName);
+    }
+
+    private async Task Save()
+    {
+        if (_role is null) return;
+
+        try
+        {
+            _saving = true;
+            await RoleApi.UpdateRoleAsync(RoleId, _role.Name, _selected);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

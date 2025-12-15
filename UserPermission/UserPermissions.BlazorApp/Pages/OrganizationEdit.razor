@@ -1,0 +1,102 @@
+@page "/organizations/{OrgId:guid}"
+@inject UserPermissions.BlazorApp.Services.IOrganizationApiClient OrgApi
+@using UserPermissions.BlazorApp.Models
+
+<h3>Edit Organization</h3>
+
+@if (_loading)
+{
+    <p>Loading...</p>
+}
+else if (_error is not null)
+{
+    <p style="color:red">@_error</p>
+}
+else if (_org is null)
+{
+    <p>Organization not found.</p>
+}
+else
+{
+    <div style="max-width:700px;">
+        <div style="margin-bottom:12px;">
+            <label><b>Name</b></label><br />
+            <input style="width:100%;" @bind="_org.Name" />
+        </div>
+
+        <div style="margin-bottom:12px;">
+            <label><b>Parent</b></label><br />
+            <select style="width:100%;" @bind="_selectedParent">
+                <option value="">(Root)</option>
+                @foreach (var p in _possibleParents.OrderBy(x => x.Name))
+                {
+                    <option value="@p.Id.ToString()">@p.Name</option>
+                }
+            </select>
+        </div>
+
+        <button @onclick="Save" disabled="@_saving">
+            @(_saving ? "Saving..." : "Save")
+        </button>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid OrgId { get; set; }
+
+    private bool _loading = true;
+    private bool _saving;
+    private string? _error;
+
+    private OrganizationForEdit? _org;
+    private List<PossibleParent> _possibleParents = new();
+
+    // bindable string because <select> works easiest with string
+    private string? _selectedParent;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _org = await OrgApi.GetForEditAsync(OrgId);
+            if (_org is null) return;
+
+            _possibleParents = (await OrgApi.GetPossibleParentsAsync(OrgId)).ToList();
+
+            _selectedParent = _org.ParentOrganizationId?.ToString() ?? "";
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task Save()
+    {
+        if (_org is null) return;
+
+        try
+        {
+            _saving = true;
+            _error = null;
+
+            Guid? parentId = null;
+            if (!string.IsNullOrWhiteSpace(_selectedParent) && Guid.TryParse(_selectedParent, out var parsed))
+                parentId = parsed;
+
+            await OrgApi.UpdateAsync(OrgId, _org.Name, parentId);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

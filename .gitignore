@@ -1,0 +1,10 @@
+/UserPermission/UserPermissions.Api/bin/
+/UserPermission/UserPermissions.Api/obj/
+/UserPermission/UserPermissions.Application/bin/
+/UserPermission/UserPermissions.Application/obj/
+/UserPermission/UserPermissions.Infrastructure/obj/
+/UserPermission/UserPermissions.Infrastructure/bin/
+/UserPermission/UserPermissions.BlazorApp/obj/
+/UserPermission/UserPermissions.BlazorApp/bin/
+/UserPermission/UserPermissions.Domain/bin/
+/UserPermission/UserPermissions.Domain/obj/

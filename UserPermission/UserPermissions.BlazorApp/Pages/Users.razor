@@ -1,0 +1,191 @@
+@page "/users"
+
+@using UserPermissions.BlazorApp.Models
+@using UserPermissions.BlazorApp.Components
+@using UserPermissions.Domain.Enums
+@inject UserPermissions.BlazorApp.Services.IOrganizationApiClient OrganizationApiClient
+@inject UserPermissions.BlazorApp.Services.IUserApiClient UserApiClient
+
+<h3>Users</h3>
+
+<RequirePermission Permission="Permission.ViewUserList" ShowForbidden="true">
+    @if (_isLoading)
+    {
+        <p>Loading...</p>
+    }
+    else if (_errorMessage is not null)
+    {
+        <p style="color:red">@_errorMessage</p>
+    }
+    else
+    {
+        <div class="row">
+            <div class="col-4">
+                <h5>Organization Tree</h5>
+                <OrganizationTree Organizations="_organizations"
+                                  SelectedOrganizationId="_selectedOrganizationId"
+                                  SelectedOrganizationChanged="OnSelectedOrganizationChanged" />
+            </div>
+
+            <div class="col-8">
+                @if (_selectedOrganization is null)
+                {
+                    <p>No organization selected.</p>
+                }
+                else
+                {
+                    <p><strong>@_selectedOrganization.Name</strong></p>
+
+                    <input value="@_searchTerm"
+                           @oninput="OnSearchInput"
+                           placeholder="Search by name..." />
+
+                    @if (_isLoadingUsers)
+                    {
+                        <p>Loading users...</p>
+                    }
+                    else if (_users.Count == 0)
+                    {
+                        <p>No users found.</p>
+                    }
+                    else
+                    {
+                        <table class="table">
+                            <thead>
+                            <tr>
+                                <th>Name</th>
+                                <th>Email</th>
+                                <th>Organization</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            @foreach (var user in _users)
+                            {
+                                <tr>
+                                    <td>
+                                        <RequirePermission Permission="Permission.EditUser">
+                                            <a href="@($"/users/{user.Id}")">@user.Name</a>
+                                        </RequirePermission>
+                                        <RequirePermission Permission="Permission.EditUser" ShowForbidden="false">
+                                            @* hidden block *@
+                                        </RequirePermission>
+
+                                        @if (!_canEditUsersLoaded)
+                                        {
+                                        }
+                                        else if (!_canEditUsers)
+                                        {
+                                            @user.Name
+                                        }
+                                    </td>
+                                    <td>@user.Email</td>
+                                    <td>@user.OrganizationName</td>
+                                </tr>
+                            }
+                            </tbody>
+                        </table>
+                    }
+                }
+            </div>
+        </div>
+    }
+</RequirePermission>
+
+@code {
+    private bool _isLoading = true;
+    private string? _errorMessage;
+
+    private List<OrganizationTreeNode> _organizations = new();
+    private Guid? _selectedOrganizationId;
+    private OrganizationTreeNode? _selectedOrganization;
+
+    private List<UserListItem> _users = new();
+    private string _searchTerm = string.Empty;
+    private bool _isLoadingUsers;
+
+    [Inject] private UserPermissions.BlazorApp.Services.IPermissionState PermissionState { get; set; } = default!;
+    private bool _canEditUsers;
+    private bool _canEditUsersLoaded;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _isLoading = true;
+
+            await PermissionState.EnsureLoadedAsync();
+            _canEditUsers = PermissionState.Has(Permission.EditUser);
+            _canEditUsersLoaded = true;
+
+            _organizations = (await OrganizationApiClient.GetOrganizationTreeAsync()).ToList();
+
+            var firstRoot = _organizations.FirstOrDefault();
+            if (firstRoot is not null)
+            {
+                _selectedOrganizationId = firstRoot.Id;
+                _selectedOrganization = firstRoot;
+
+                await LoadUsersAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task OnSelectedOrganizationChanged(Guid organizationId)
+    {
+        _selectedOrganizationId = organizationId;
+        _selectedOrganization = FindOrganization(_organizations, organizationId);
+
+        await LoadUsersAsync();
+    }
+
+    private async Task OnSearchInput(ChangeEventArgs e)
+    {
+        _searchTerm = e.Value?.ToString() ?? string.Empty;
+        await LoadUsersAsync();
+    }
+
+    private async Task LoadUsersAsync()
+    {
+        if (_selectedOrganizationId is null)
+            return;
+
+        try
+        {
+            _isLoadingUsers = true;
+            _users = (await UserApiClient.GetUsersForOrganizationAsync(
+                _selectedOrganizationId.Value,
+                string.IsNullOrWhiteSpace(_searchTerm) ? null : _searchTerm)).ToList();
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _isLoadingUsers = false;
+        }
+    }
+
+    private OrganizationTreeNode? FindOrganization(IEnumerable<OrganizationTreeNode> nodes, Guid id)
+    {
+        foreach (var node in nodes)
+        {
+            if (node.Id == id) return node;
+
+            if (node.Children is { Count: > 0 })
+            {
+                var found = FindOrganization(node.Children, id);
+                if (found is not null) return found;
+            }
+        }
+        return null;
+    }
+}

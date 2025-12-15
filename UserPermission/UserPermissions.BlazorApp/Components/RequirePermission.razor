@@ -1,0 +1,25 @@
+@using UserPermissions.Domain.Enums
+@inject UserPermissions.BlazorApp.Services.IPermissionState PermissionState
+
+@if (_ready && PermissionState.Has(Permission))
+{
+    @ChildContent
+}
+else if (_ready && ShowForbidden)
+{
+    <p style="color: #b00020;">Forbidden</p>
+}
+
+@code {
+    [Parameter] public Permission Permission { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public bool ShowForbidden { get; set; } = false;
+
+    private bool _ready;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await PermissionState.EnsureLoadedAsync();
+        _ready = true;
+    }
+}

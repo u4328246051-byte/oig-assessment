@@ -1,0 +1,122 @@
+@page "/users/{UserId:guid}"
+@inject UserPermissions.BlazorApp.Services.IUserApiClient UserApi
+@using UserPermissions.BlazorApp.Models
+
+<h3>Edit User</h3>
+
+@if (_loading)
+{
+    <p>Loading...</p>
+}
+else if (_error is not null)
+{
+    <p style="color:red">@_error</p>
+}
+else if (_user is null)
+{
+    <p>User not found.</p>
+}
+else
+{
+    <div style="max-width: 700px;">
+        <p><b>Organization:</b> @_user.OrganizationName</p>
+
+        <div style="margin-bottom: 12px;">
+            <label><b>Name</b></label><br />
+            <input style="width:100%;" @bind="_user.Name" />
+        </div>
+
+        <div style="margin-bottom: 12px;">
+            <label><b>Email</b></label><br />
+            <input style="width:100%;" @bind="_user.Email" />
+        </div>
+
+        <div style="margin-top: 16px;">
+            <label><b>Roles (allowed: user org + ancestors)</b></label>
+
+            @if (_roles.Count == 0)
+            {
+                <p>No roles available.</p>
+            }
+            else
+            {
+                <div style="margin-top: 8px;">
+                    @foreach (var r in _roles.OrderBy(x => x.OrganizationName).ThenBy(x => x.Name))
+                    {
+                        var isChecked = _selectedRoleIds.Contains(r.Id);
+
+                        <div>
+                            <input type="checkbox"
+                                   checked="@isChecked"
+                                   @onchange="e => ToggleRole(r.Id, (bool)e.Value!)" />
+                            <span>@r.Name <i style="opacity:0.7">(@r.OrganizationName)</i></span>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        <button style="margin-top: 16px;" @onclick="Save" disabled="@_saving">
+            @(_saving ? "Saving..." : "Save")
+        </button>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid UserId { get; set; }
+
+    private bool _loading = true;
+    private bool _saving;
+    private string? _error;
+
+    private UserForEdit? _user;
+    private List<AvailableRole> _roles = new();
+    private HashSet<Guid> _selectedRoleIds = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _user = await UserApi.GetUserForEditAsync(UserId);
+            if (_user is null) return;
+
+            _roles = (await UserApi.GetAvailableRolesForUserAsync(UserId)).ToList();
+            _selectedRoleIds = _user.AssignedRoleIds.ToHashSet();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void ToggleRole(Guid roleId, bool enabled)
+    {
+        if (enabled) _selectedRoleIds.Add(roleId);
+        else _selectedRoleIds.Remove(roleId);
+    }
+
+    private async Task Save()
+    {
+        if (_user is null) return;
+
+        try
+        {
+            _saving = true;
+            _error = null;
+
+            await UserApi.UpdateUserAsync(UserId, _user.Name, _user.Email, _selectedRoleIds);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

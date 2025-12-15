@@ -1,0 +1,71 @@
+@using UserPermissions.BlazorApp.Models
+@using Microsoft.AspNetCore.Components
+
+@if (Organizations is null || Organizations.Count == 0)
+{
+    <p>No organizations found.</p>
+}
+else
+{
+    <ul class="org-tree">
+        @foreach (var root in Organizations)
+        {
+            @RenderNode(root)
+        }
+    </ul>
+}
+
+@code {
+    [Parameter]
+    public IReadOnlyList<OrganizationTreeNode> Organizations { get; set; } = Array.Empty<OrganizationTreeNode>();
+
+    [Parameter]
+    public Guid? SelectedOrganizationId { get; set; }
+
+    [Parameter]
+    public EventCallback<Guid> SelectedOrganizationChanged { get; set; }
+
+    private RenderFragment RenderNode(OrganizationTreeNode node) => builder =>
+    {
+        var seq = 0;
+
+        builder.OpenElement(seq++, "li");
+
+    // clickable name (select)
+        builder.OpenElement(seq++, "span");
+        builder.AddAttribute(seq++, "class", node.Id == SelectedOrganizationId ? "org-node selected" : "org-node");
+        builder.AddAttribute(seq++, "role", "button");
+        builder.AddAttribute(seq++, "style", "cursor: pointer; margin-right: 8px;");
+        builder.AddAttribute(seq++, "onclick", EventCallback.Factory.Create(this, () => OnNodeClicked(node)));
+        builder.AddContent(seq++, node.Name);
+        builder.CloseElement(); // span
+
+    // edit link (navigate to /organizations/{id})
+        builder.OpenElement(seq++, "a");
+        builder.AddAttribute(seq++, "href", $"/organizations/{node.Id}");
+        builder.AddAttribute(seq++, "style", "font-size: 12px; opacity: 0.7;");
+        builder.AddContent(seq++, "[edit]");
+        builder.CloseElement(); // a
+
+        if (node.Children is { Count: > 0 })
+        {
+            builder.OpenElement(seq++, "ul");
+            foreach (var child in node.Children)
+            {
+                builder.AddContent(seq++, RenderNode(child));
+            }
+            builder.CloseElement(); // ul
+        }
+
+        builder.CloseElement(); // li
+    };
+
+    private async Task OnNodeClicked(OrganizationTreeNode node)
+    {
+        SelectedOrganizationId = node.Id;
+        if (SelectedOrganizationChanged.HasDelegate)
+        {
+            await SelectedOrganizationChanged.InvokeAsync(node.Id);
+        }
+    }
+}

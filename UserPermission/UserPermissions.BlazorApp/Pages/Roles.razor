@@ -1,0 +1,157 @@
+@page "/roles"
+
+@using UserPermissions.BlazorApp.Models
+@using UserPermissions.BlazorApp.Components
+@using UserPermissions.Domain.Enums
+@inject UserPermissions.BlazorApp.Services.IOrganizationApiClient OrganizationApiClient
+@inject UserPermissions.BlazorApp.Services.IRoleApiClient RoleApiClient
+@inject UserPermissions.BlazorApp.Services.IPermissionState PermissionState
+
+<h3>Roles</h3>
+
+<RequirePermission Permission="Permission.ViewRoleList" ShowForbidden="true">
+    @if (_isLoading)
+    {
+        <p>Loading...</p>
+    }
+    else if (_errorMessage is not null)
+    {
+        <p style="color:red">@_errorMessage</p>
+    }
+    else
+    {
+        <div class="row">
+            <div class="col-4">
+                <h5>Organization Tree</h5>
+                <OrganizationTree Organizations="_organizations"
+                                  SelectedOrganizationId="_selectedOrganizationId"
+                                  SelectedOrganizationChanged="OnSelectedOrganizationChanged" />
+            </div>
+
+            <div class="col-8">
+                @if (_selectedOrganization is null)
+                {
+                    <p>No organization selected.</p>
+                }
+                else
+                {
+                    <p><strong>@_selectedOrganization.Name</strong></p>
+
+                    @if (_isLoadingRoles)
+                    {
+                        <p>Loading roles...</p>
+                    }
+                    else if (_roles.Count == 0)
+                    {
+                        <p>No roles found for this organization.</p>
+                    }
+                    else
+                    {
+                        <ul>
+                            @foreach (var role in _roles)
+                            {
+                                <li>
+                                    @if (_canEditRoles)
+                                    {
+                                        <a href="@($"/roles/{role.Id}")">@role.Name</a>
+                                    }
+                                    else
+                                    {
+                                        @role.Name
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    }
+                }
+            </div>
+        </div>
+    }
+</RequirePermission>
+
+@code {
+    private bool _isLoading = true;
+    private string? _errorMessage;
+
+    private List<OrganizationTreeNode> _organizations = new();
+    private Guid? _selectedOrganizationId;
+    private OrganizationTreeNode? _selectedOrganization;
+
+    private List<RoleListItem> _roles = new();
+    private bool _isLoadingRoles;
+
+    private bool _canEditRoles;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _isLoading = true;
+
+            await PermissionState.EnsureLoadedAsync();
+            _canEditRoles = PermissionState.Has(Permission.EditRole);
+
+            _organizations = (await OrganizationApiClient.GetOrganizationTreeAsync()).ToList();
+
+            var firstRoot = _organizations.FirstOrDefault();
+            if (firstRoot is not null)
+            {
+                _selectedOrganizationId = firstRoot.Id;
+                _selectedOrganization = firstRoot;
+
+                await LoadRolesAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task OnSelectedOrganizationChanged(Guid organizationId)
+    {
+        _selectedOrganizationId = organizationId;
+        _selectedOrganization = FindOrganization(_organizations, organizationId);
+
+        await LoadRolesAsync();
+    }
+
+    private async Task LoadRolesAsync()
+    {
+        if (_selectedOrganizationId is null)
+            return;
+
+        try
+        {
+            _isLoadingRoles = true;
+            _roles = (await RoleApiClient.GetRolesForOrganizationAsync(_selectedOrganizationId.Value)).ToList();
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _isLoadingRoles = false;
+        }
+    }
+
+    private OrganizationTreeNode? FindOrganization(IEnumerable<OrganizationTreeNode> nodes, Guid id)
+    {
+        foreach (var node in nodes)
+        {
+            if (node.Id == id) return node;
+
+            if (node.Children is { Count: > 0 })
+            {
+                var found = FindOrganization(node.Children, id);
+                if (found is not null) return found;
+            }
+        }
+        return null;
+    }
+}
