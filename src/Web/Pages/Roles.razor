@@ -1,0 +1,85 @@
+@page "/roles"
+@using OigAssessment.Application.Roles.Queries.GetRolesList
+@inject HttpClient Http
+
+<PageTitle>Roles</PageTitle>
+
+<div class="row">
+    <div class="col-md-3">
+        <OrganizationNavigation BasePath="roles" />
+    </div>
+    <div class="col-md-9">
+        <h3>Roles</h3>
+
+        <div class="mb-3 row">
+            <div class="col-md-8">
+                <div class="input-group">
+                    <input type="text" class="form-control" placeholder="Search by name..." @bind="searchTerm" />
+                    <button class="btn btn-outline-secondary" type="button" @onclick="Search">Search</button>
+                </div>
+            </div>
+            <div class="col-md-4 text-end">
+                <a href="/roles/new" class="btn btn-primary">Add Role</a>
+            </div>
+        </div>
+
+        @if (roles == null)
+        {
+            <p><em>Loading...</em></p>
+        }
+        else if (!roles.Items.Any())
+        {
+            <p class="text-muted">No roles found.</p>
+        }
+        else
+        {
+            <table class="table table-striped">
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Organization</th>
+                        <th>Permissions</th>
+                        <th>Users</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var role in roles.Items)
+                    {
+                        <tr>
+                            <td>@role.Name</td>
+                            <td>@role.OrganizationName</td>
+                            <td>@role.PermissionCount</td>
+                            <td>@role.UserCount</td>
+                            <td>
+                                <a href="/roles/edit/@role.Id" class="btn btn-sm btn-outline-primary">Edit</a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+</div>
+
+@code {
+    private RolesListVm? roles;
+    private string searchTerm = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadRoles();
+    }
+
+    private async Task LoadRoles()
+    {
+        var url = "api/roles";
+        if (!string.IsNullOrWhiteSpace(searchTerm)) url += $"?searchTerm={Uri.EscapeDataString(searchTerm)}";
+        roles = await Http.GetFromJsonAsync<RolesListVm>(url);
+    }
+
+    private async Task Search()
+    {
+        await LoadRoles();
+    }
+}

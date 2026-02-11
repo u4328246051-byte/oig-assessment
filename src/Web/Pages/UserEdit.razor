@@ -1,0 +1,240 @@
+@page "/users/edit/{Id:guid}"
+@page "/users/new"
+@using MediatR
+@using OigAssessment.Application.Users.Queries.GetUserById
+@using OigAssessment.Application.Users.Commands.CreateUser
+@using OigAssessment.Application.Users.Commands.UpdateUser
+@using OigAssessment.Application.Users.Queries.GetUsersList
+@using OigAssessment.Application.Roles.Queries.GetAvailableRoles
+@using OigAssessment.Application.Organizations.Queries.GetOrganizationHierarchy
+@inject IMediator Mediator
+@inject NavigationManager Navigation
+
+<PageTitle>@(IsNew ? "Add User" : "Edit User")</PageTitle>
+
+<h3>@(IsNew ? "Add User" : "Edit User")</h3>
+
+@if (errorMessage != null)
+{
+    <div class="alert alert-danger">@errorMessage</div>
+}
+
+@if (validationErrors != null && validationErrors.Any())
+{
+    <div class="alert alert-danger">
+        <ul class="mb-0">
+            @foreach (var err in validationErrors)
+            {
+                <li>@err</li>
+            }
+        </ul>
+    </div>
+}
+
+<EditForm Model="@model" OnValidSubmit="Save">
+    <DataAnnotationsValidator />
+    <div class="mb-3">
+        <label class="form-label">Name</label>
+        <InputText class="form-control" @bind-Value="model.Name" />
+    </div>
+    <div class="mb-3">
+        <label class="form-label">Email</label>
+        <InputText class="form-control" @bind-Value="model.Email" />
+    </div>
+    <div class="mb-3">
+        <label class="form-label">Organization</label>
+        <select class="form-select" @bind="selectedOrganizationId" @bind:after="OnOrganizationChanged">
+            <option value="">-- Select organization --</option>
+            @foreach (var org in organizations)
+            {
+                <option value="@org.Id">@org.Name</option>
+            }
+        </select>
+    </div>
+    <div class="mb-3">
+        <label class="form-label">Roles</label>
+        @if (availableRoles != null)
+        {
+            <div class="border p-2" style="max-height: 200px; overflow-y: auto;">
+                @if (availableRoles.Items.Any())
+                {
+                    @foreach (var role in availableRoles.Items)
+                    {
+                        <div class="form-check">
+                            <input type="checkbox" class="form-check-input" id="role_@role.Id"
+                                   checked="@model.RoleIds.Contains(role.Id)"
+                                   @onchange="@(() => ToggleRole(role.Id))" />
+                            <label class="form-check-label" for="role_@role.Id">@role.Name (@role.OrganizationName)</label>
+                        </div>
+                    }
+                }
+                else
+                {
+                    <p class="text-muted mb-0">No roles available for this organization. <a href="/roles/new">Create a role</a> first.</p>
+                }
+            </div>
+        }
+        else
+        {
+            <p class="text-muted">Select organization first</p>
+        }
+    </div>
+    <button type="submit" class="btn btn-primary">Save</button>
+    <a href="/users" class="btn btn-secondary">Cancel</a>
+</EditForm>
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private bool IsNew => Id == Guid.Empty;
+    private UserEditModel model = new();
+    private string selectedOrganizationId = "";
+    private UserDetailVm? existingUser;
+    private List<OrganizationNodeDto> organizations = new();
+    private AvailableRolesVm? availableRoles;
+    private string? errorMessage;
+    private List<string> validationErrors = new();
+
+    private async Task OnOrganizationChanged()
+    {
+        if (Guid.TryParse(selectedOrganizationId, out var orgId))
+        {
+            model.OrganizationId = orgId;
+            await LoadAvailableRoles();
+        }
+        else
+        {
+            model.OrganizationId = Guid.Empty;
+            availableRoles = null;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await LoadOrganizations();
+            if (!IsNew)
+            {
+                try
+                {
+                    existingUser = await Mediator.Send(new GetUserByIdQuery(Id));
+                    model = new UserEditModel
+                    {
+                        Name = existingUser.Name,
+                        Email = existingUser.Email,
+                        OrganizationId = existingUser.OrganizationId,
+                        RoleIds = existingUser.Roles.Select(r => r.Id).ToList()
+                    };
+                    selectedOrganizationId = model.OrganizationId.ToString();
+                }
+                catch (KeyNotFoundException)
+                {
+                    errorMessage = "User not found.";
+                }
+            }
+            else
+            {
+                model = new UserEditModel();
+                if (organizations.Any())
+                {
+                    model.OrganizationId = organizations.First().Id;
+                    selectedOrganizationId = model.OrganizationId.ToString();
+                }
+            }
+            await LoadAvailableRoles();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (model.OrganizationId != Guid.Empty)
+        {
+            await LoadAvailableRoles();
+        }
+    }
+
+    private async Task LoadOrganizations()
+    {
+        var hierarchy = await Mediator.Send(new GetOrganizationHierarchyQuery());
+        organizations = hierarchy != null ? FlattenOrgs(hierarchy) : new();
+    }
+
+    private List<OrganizationNodeDto> FlattenOrgs(OrganizationNodeDto node)
+    {
+        var result = new List<OrganizationNodeDto> { node };
+        foreach (var child in node.Children ?? new())
+        {
+            result.AddRange(FlattenOrgs(child));
+        }
+        return result;
+    }
+
+    private async Task LoadAvailableRoles()
+    {
+        if (model.OrganizationId == Guid.Empty) return;
+        availableRoles = await Mediator.Send(new GetAvailableRolesQuery(model.OrganizationId));
+    }
+
+    private void ToggleRole(Guid roleId)
+    {
+        if (model.RoleIds.Contains(roleId))
+            model.RoleIds.Remove(roleId);
+        else
+            model.RoleIds.Add(roleId);
+    }
+
+    private async Task Save()
+    {
+        errorMessage = null;
+        validationErrors = new();
+
+        try
+        {
+            if (IsNew)
+            {
+                await Mediator.Send(new CreateUserCommand
+                {
+                    Name = model.Name,
+                    Email = model.Email,
+                    OrganizationId = model.OrganizationId,
+                    RoleIds = model.RoleIds
+                });
+                Navigation.NavigateTo("/users");
+            }
+            else
+            {
+                await Mediator.Send(new UpdateUserCommand
+                {
+                    Id = Id,
+                    Name = model.Name,
+                    Email = model.Email,
+                    OrganizationId = model.OrganizationId,
+                    RoleIds = model.RoleIds
+                });
+                Navigation.NavigateTo("/users");
+            }
+        }
+        catch (FluentValidation.ValidationException vex)
+        {
+            validationErrors = vex.Errors.Select(e => e.ErrorMessage).ToList();
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+    }
+
+    private class UserEditModel
+    {
+        public string Name { get; set; } = "";
+        public string Email { get; set; } = "";
+        public Guid OrganizationId { get; set; }
+        public List<Guid> RoleIds { get; set; } = new();
+    }
+}

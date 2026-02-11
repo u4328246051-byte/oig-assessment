@@ -1,0 +1,179 @@
+@page "/roles/edit/{Id:guid}"
+@page "/roles/new"
+@using MediatR
+@using OigAssessment.Application.Roles.Queries.GetRoleById
+@using OigAssessment.Application.Roles.Commands.CreateRole
+@using OigAssessment.Application.Roles.Commands.UpdateRole
+@using OigAssessment.Application.Organizations.Queries.GetOrganizationHierarchy
+@using OigAssessment.Application.Permissions.Queries.GetPermissions
+@inject IMediator Mediator
+@inject NavigationManager Navigation
+
+<PageTitle>@(IsNew ? "Add Role" : "Edit Role")</PageTitle>
+
+<h3>@(IsNew ? "Add Role" : "Edit Role")</h3>
+
+@if (errorMessage != null)
+{
+    <div class="alert alert-danger">@errorMessage</div>
+}
+
+<EditForm Model="@model" OnValidSubmit="Save">
+    <DataAnnotationsValidator />
+    <div class="mb-3">
+        <label class="form-label">Name</label>
+        <InputText class="form-control" @bind-Value="model.Name" />
+    </div>
+    <div class="mb-3">
+        <label class="form-label">Organization</label>
+        <select class="form-select" @bind="selectedOrganizationId" disabled="@(!IsNew)">
+            <option value="">-- Select organization --</option>
+            @foreach (var org in organizations)
+            {
+                <option value="@org.Id">@org.Name</option>
+            }
+        </select>
+        @if (!IsNew)
+        {
+            <small class="text-muted">Organization cannot be changed after creation</small>
+        }
+    </div>
+    <div class="mb-3">
+        <label class="form-label">Permissions</label>
+        <div class="border p-2" style="max-height: 300px; overflow-y: auto;">
+            @foreach (var perm in permissions)
+            {
+                <div class="form-check">
+                    <input type="checkbox" class="form-check-input" id="perm_@perm.Value"
+                           checked="@model.Permissions.Contains(perm.Value)"
+                           @onchange="@(() => TogglePermission(perm.Value))" />
+                    <label class="form-check-label" for="perm_@perm.Value">@perm.Name (@perm.Category)</label>
+                </div>
+            }
+        </div>
+    </div>
+    <button type="submit" class="btn btn-primary">Save</button>
+    <a href="/roles" class="btn btn-secondary">Cancel</a>
+</EditForm>
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private bool IsNew => Id == Guid.Empty;
+    private RoleEditModel model = new();
+    private string selectedOrganizationId = "";
+    private List<OrganizationNodeDto> organizations = new();
+    private List<PermissionDto> permissions = new();
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadOrganizations();
+        permissions = (await Mediator.Send(new GetPermissionsQuery())).Permissions;
+
+        if (!IsNew)
+        {
+            try
+            {
+                var role = await Mediator.Send(new GetRoleByIdQuery(Id));
+                model = new RoleEditModel
+                {
+                    Name = role.Name,
+                    OrganizationId = role.OrganizationId,
+                    Permissions = role.Permissions.Select(p => (int)p).ToList()
+                };
+                selectedOrganizationId = model.OrganizationId.ToString();
+            }
+            catch (KeyNotFoundException)
+            {
+                errorMessage = "Role not found.";
+            }
+        }
+        else
+        {
+            model = new RoleEditModel
+            {
+                OrganizationId = organizations.FirstOrDefault()?.Id ?? Guid.Empty
+            };
+            if (model.OrganizationId != Guid.Empty)
+                selectedOrganizationId = model.OrganizationId.ToString();
+        }
+    }
+
+    private async Task LoadOrganizations()
+    {
+        var hierarchy = await Mediator.Send(new GetOrganizationHierarchyQuery());
+        organizations = hierarchy != null ? FlattenOrgs(hierarchy) : new();
+    }
+
+    private List<OrganizationNodeDto> FlattenOrgs(OrganizationNodeDto node)
+    {
+        var result = new List<OrganizationNodeDto> { node };
+        foreach (var child in node.Children ?? new())
+        {
+            result.AddRange(FlattenOrgs(child));
+        }
+        return result;
+    }
+
+    private void TogglePermission(int value)
+    {
+        if (model.Permissions.Contains(value))
+            model.Permissions.Remove(value);
+        else
+            model.Permissions.Add(value);
+    }
+
+    private async Task Save()
+    {
+        errorMessage = null;
+        if (!string.IsNullOrEmpty(selectedOrganizationId) && Guid.TryParse(selectedOrganizationId, out var orgId))
+            model.OrganizationId = orgId;
+
+        var perms = model.Permissions.Select(p => (OigAssessment.Domain.Enums.Permission)p).ToList();
+
+        try
+        {
+            if (IsNew)
+            {
+                await Mediator.Send(new CreateRoleCommand
+                {
+                    Name = model.Name,
+                    OrganizationId = model.OrganizationId,
+                    Permissions = perms
+                });
+                Navigation.NavigateTo("/roles");
+            }
+            else
+            {
+                await Mediator.Send(new UpdateRoleCommand
+                {
+                    Id = Id,
+                    Name = model.Name,
+                    Permissions = perms
+                });
+                Navigation.NavigateTo("/roles");
+            }
+        }
+        catch (FluentValidation.ValidationException vex)
+        {
+            errorMessage = string.Join("; ", vex.Errors.Select(e => e.ErrorMessage));
+        }
+        catch (KeyNotFoundException ex)
+        {
+            errorMessage = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+    }
+
+    private class RoleEditModel
+    {
+        public string Name { get; set; } = "";
+        public Guid OrganizationId { get; set; }
+        public List<int> Permissions { get; set; } = new();
+    }
+}

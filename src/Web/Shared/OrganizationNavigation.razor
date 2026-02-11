@@ -1,0 +1,84 @@
+@using System.Text.Json
+@inject HttpClient Http
+
+<div class="card mb-3">
+    <div class="card-header">
+        <strong>Organization Hierarchy</strong>
+    </div>
+    <div class="card-body">
+        @if (hierarchy == null)
+        {
+            <p class="text-muted">Loading...</p>
+        }
+        else
+        {
+            <nav aria-label="Organization navigation">
+                <div class="mb-2">
+                    <a href="@GetListUrl(null)" class="btn btn-sm @(SelectedId == null ? "btn-primary" : "btn-outline-secondary")">All Organizations</a>
+                </div>
+            </nav>
+            <div class="list-group list-group-flush">
+                @foreach (var node in FlattenHierarchy(hierarchy))
+                {
+                    <a href="@GetListUrl(node.Id)" class="list-group-item list-group-item-action @(SelectedId == node.Id ? "active" : "")" style="padding-left: @(16 + node.Level * 16)px">
+                        @node.Name (@node.UserCount users, @node.RoleCount roles)
+                    </a>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter]
+    public Guid? SelectedId { get; set; }
+
+    [Parameter]
+    public string BasePath { get; set; } = "users";
+
+    [Parameter]
+    public string? RootId { get; set; }
+
+    private OrganizationNode? hierarchy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadHierarchy();
+    }
+
+    private async Task LoadHierarchy()
+    {
+        var url = "api/organizations/hierarchy";
+        if (!string.IsNullOrEmpty(RootId) && Guid.TryParse(RootId, out var rootGuid))
+        {
+            url += $"?rootId={rootGuid}";
+        }
+        hierarchy = await Http.GetFromJsonAsync<OrganizationNode>(url);
+    }
+
+    private string GetListUrl(Guid? orgId)
+    {
+        return orgId.HasValue ? $"/{BasePath}?organizationId={orgId}" : $"/{BasePath}";
+    }
+
+    private List<OrganizationNode> FlattenHierarchy(OrganizationNode node)
+    {
+        var result = new List<OrganizationNode> { node };
+        foreach (var child in node.Children ?? new List<OrganizationNode>())
+        {
+            result.AddRange(FlattenHierarchy(child));
+        }
+        return result;
+    }
+
+    private class OrganizationNode
+    {
+        public Guid Id { get; set; }
+        public string Name { get; set; } = "";
+        public Guid? ParentId { get; set; }
+        public int Level { get; set; }
+        public int UserCount { get; set; }
+        public int RoleCount { get; set; }
+        public List<OrganizationNode>? Children { get; set; }
+    }
+}

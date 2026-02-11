@@ -1,0 +1,144 @@
+@page "/users"
+@using OigAssessment.Application.Users.Queries.GetUsersList
+@using Microsoft.AspNetCore.WebUtilities
+@inject HttpClient Http
+@inject NavigationManager Navigation
+
+<PageTitle>Users</PageTitle>
+
+<div class="row">
+    <div class="col-md-3">
+        <OrganizationNavigation BasePath="users" SelectedId="@selectedOrgId" />
+    </div>
+    <div class="col-md-9">
+        <h3>Users</h3>
+
+        <div class="mb-3 row">
+            <div class="col-md-8">
+                <div class="input-group">
+                    <input type="text" class="form-control" placeholder="Search by name or email..." @bind="searchTerm" />
+                    <button class="btn btn-outline-secondary" type="button" @onclick="Search">Search</button>
+                </div>
+            </div>
+            <div class="col-md-4 text-end">
+                <a href="/users/new" class="btn btn-primary">Add User</a>
+            </div>
+        </div>
+
+        @if (users == null)
+        {
+            <p><em>Loading...</em></p>
+        }
+        else if (!users.Items.Any())
+        {
+            <p class="text-muted">No users found.</p>
+        }
+        else
+        {
+            <table class="table table-striped">
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Email</th>
+                        <th>Organization</th>
+                        <th>Roles</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var user in users.Items)
+                    {
+                        <tr>
+                            <td>@user.Name</td>
+                            <td>@user.Email</td>
+                            <td>@user.OrganizationName</td>
+                            <td>@string.Join(", ", user.Roles.Select(r => r.Name))</td>
+                            <td>
+                                <a href="/users/edit/@user.Id" class="btn btn-sm btn-outline-primary">Edit</a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+
+            @if (users.TotalPages > 1)
+            {
+                <nav>
+                    <ul class="pagination">
+                        @for (var i = 1; i <= users.TotalPages; i++)
+                        {
+                            <li class="page-item @(i == users.PageNumber ? "active" : "")">
+                                <a class="page-link" @onclick="() => LoadPage(i)">@i</a>
+                            </li>
+                        }
+                    </ul>
+                </nav>
+            }
+        }
+    </div>
+</div>
+
+@implements IDisposable
+
+@code {
+    private UsersListVm? users;
+    private Guid? selectedOrgId;
+    private string searchTerm = "";
+    private int pageNumber = 1;
+    private const int PageSize = 10;
+
+    protected override async Task OnInitializedAsync()
+    {
+        ParseQueryString();
+        await LoadUsers();
+        Navigation.LocationChanged += OnLocationChanged;
+    }
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+
+    private async void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        ParseQueryString();
+        await LoadUsers();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private void ParseQueryString()
+    {
+        var uri = Navigation.ToAbsoluteUri(Navigation.Uri);
+        var query = QueryHelpers.ParseQuery(uri.Query);
+        if (query.TryGetValue("organizationId", out var orgIdValues) && Guid.TryParse(orgIdValues.FirstOrDefault(), out var orgId))
+            selectedOrgId = orgId;
+        else
+            selectedOrgId = null;
+        if (query.TryGetValue("searchTerm", out var searchValues))
+            searchTerm = searchValues.FirstOrDefault() ?? "";
+        if (query.TryGetValue("pageNumber", out var pageValues) && int.TryParse(pageValues.FirstOrDefault(), out var page))
+            pageNumber = page;
+    }
+
+    private async Task LoadUsers()
+    {
+        var url = $"api/users?pageNumber={pageNumber}&pageSize={PageSize}";
+        if (selectedOrgId.HasValue) url += $"&organizationId={selectedOrgId}";
+        if (!string.IsNullOrWhiteSpace(searchTerm)) url += $"&searchTerm={Uri.EscapeDataString(searchTerm)}";
+        users = await Http.GetFromJsonAsync<UsersListVm>(url);
+    }
+
+    private async Task Search()
+    {
+        pageNumber = 1;
+        Navigation.NavigateTo($"/users?organizationId={selectedOrgId}&searchTerm={Uri.EscapeDataString(searchTerm)}");
+        await LoadUsers();
+    }
+
+    private async Task LoadPage(int page)
+    {
+        pageNumber = page;
+        var query = $"?pageNumber={page}";
+        if (selectedOrgId.HasValue) query += $"&organizationId={selectedOrgId}";
+        if (!string.IsNullOrWhiteSpace(searchTerm)) query += $"&searchTerm={Uri.EscapeDataString(searchTerm)}";
+        Navigation.NavigateTo($"/users{query}");
+        await LoadUsers();
+    }
+}
